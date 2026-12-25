@@ -29,7 +29,19 @@
   const ZONE_ORDER = Object.fromEntries(ZONES.map((z, i) => [z.key, i]));
   const zoneLabel = (k) => (ZONES.find((z) => z.key === k) || {}).label || k;
 
-  const state = { view: "griglia", region: "all", zone: "all", q: "", hideUnavailable: false };
+  // Fasce di quota, dall'alto verso il basso: la griglia si legge come un profilo altimetrico
+  const BANDS = [
+    { key: "b2500", min: 2500, num: "2.500+", sub: "oltre 2.500 m" },
+    { key: "b2000", min: 2000, num: "2.000", sub: "da 2.000 a 2.500 m" },
+    { key: "b1500", min: 1500, num: "1.500", sub: "da 1.500 a 2.000 m" },
+    { key: "b1000", min: 1000, num: "1.000", sub: "da 1.000 a 1.500 m" },
+    { key: "b0", min: 0, num: "<1.000", sub: "fondovalle e pianura" },
+  ];
+  const BAND_ORDER = Object.fromEntries(BANDS.map((b, i) => [b.key, i]));
+  const altOf = (c) => c.alt || c.altEst || null;
+  const bandOf = (c) => { const a = altOf(c); return a == null ? "nd" : BANDS.find((b) => a >= b.min).key; };
+
+  const state = { view: "griglia", region: "all", zone: "all", q: "", hideUnavailable: false, group: "quota" };
 
   /* ── Preferenze salvate nel browser ──────────────────── */
   const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
@@ -46,6 +58,7 @@
     c._orig = { lat: c.lat, lon: c.lon, dir: c.dir ?? null, fov: c.fov ?? null };
     Object.assign(c, posOf(c));
   }
+  state.group = load("webcams.raggruppa", "quota") === "valle" ? "valle" : "quota";
   const DIRS = ["N", "NE", "E", "SE", "S", "SO", "O", "NO"];
   const compass = (d) => DIRS[Math.round(d / 45) % 8];
   const zoneOf = (c) => (c.region === "piemonte" ? zoneOverrides[c.id] || c.zone || "altro" : null);
@@ -64,11 +77,16 @@
     return n;
   };
 
-  const cmp = (a, b) =>
+  const cmpValle = (a, b) =>
     ORDER[a.region] - ORDER[b.region] ||
     (a.region === "piemonte" ? ZONE_ORDER[zoneOf(a)] - ZONE_ORDER[zoneOf(b)] : 0) ||
     a.place.localeCompare(b.place, "it") ||
     a.name.localeCompare(b.name, "it", { numeric: true });
+  const cmpQuota = (a, b) =>
+    (BAND_ORDER[bandOf(a)] ?? 99) - (BAND_ORDER[bandOf(b)] ?? 99) ||
+    (altOf(b) || 0) - (altOf(a) || 0) ||
+    a.name.localeCompare(b.name, "it", { numeric: true });
+  const cmp = (a, b) => (state.group === "quota" ? cmpQuota : cmpValle)(a, b);
   CAMS.sort(cmp);
   const byId = new Map(CAMS.map((c) => [c.id, c]));
 
@@ -96,10 +114,11 @@
     const parts = [];
     if (c.place && norm(c.place) !== norm(c.name) && !norm(c.name).startsWith(norm(c.place))) parts.push(el("span", {}, c.place));
     if (c.alt) parts.push(el("span", { class: "alt" }, `${c.alt.toLocaleString("it-IT")} m`));
+    else if (c.altEst) parts.push(el("span", { class: "alt alt--est", title: "Quota stimata dalla posizione sulla mappa" }, `≈ ${c.altEst.toLocaleString("it-IT")} m`));
     if (c.stream) parts.push(el("span", { class: "live" }, "Video live"));
     if (c.dir != null) parts.push(el("span", { class: "dir", title: `Puntata a ${Math.round(c.dir)}°, ampiezza ${c.fov}°` },
       el("span", { class: "dir__arrow", style: `transform:rotate(${c.dir}deg)`, "aria-hidden": "true" }, "↑"),
-      `${compass(c.dir)} · ${c.fov}°`));
+      `${compass(c.dir)} ${c.fov}°`));
     if (c.status === "stale" && c.ageDays) parts.push(el("span", { class: "stale" }, `Ferma da ${Math.round(c.ageDays)} giorni`));
     return parts;
   }
@@ -300,8 +319,9 @@
   function renderGrid(list) {
     const frag = document.createDocumentFragment();
     const groups = new Map();
+    const byQuota = state.group === "quota";
     for (const c of list) {
-      const k = c.region === "piemonte" ? `piemonte:${zoneOf(c)}` : c.region;
+      const k = byQuota ? bandOf(c) : c.region === "piemonte" ? `piemonte:${zoneOf(c)}` : c.region;
       (groups.get(k) || groups.set(k, []).get(k)).push(c);
     }
     for (const [key, cams] of groups) {
@@ -318,12 +338,22 @@
             el("div", { class: "tile__meta" }, metaParts(c)))));
       }
       const n = cams.length;
+      if (byQuota) {
+        const b = BANDS.find((x) => x.key === key) || { key: "nd", num: "?", sub: "quota sconosciuta" };
+        frag.append(el("section", { class: `band band--${b.key}`, "aria-label": `${b.sub}, ${n} webcam` },
+          el("div", { class: "band__rail" },
+            el("h2", { class: "band__head" },
+              el("span", { class: "band__num" }, b.num, b.key === "nd" ? null : el("small", {}, " m")),
+              el("span", { class: "band__sub" }, b.sub),
+              el("span", { class: "band__count" }, `${n} webcam`))),
+          ul));
+        continue;
+      }
       const title = zone ? zoneLabel(zone) : regionLabel(region);
       frag.append(el("section", { class: "region", "aria-label": zone ? `Piemonte, ${title}` : title },
         el("div", { class: "region__head" },
-          zone ? el("span", { class: "region__kicker" }, "Piemonte") : null,
-          el("h2", { class: "region__name" }, title),
-          el("span", { class: "region__count" }, `${n} ${n === 1 ? "webcam" : "webcam"}`)),
+          el("h2", { class: "region__name" }, zone ? el("span", { class: "region__parent" }, "Piemonte, ") : null, title),
+          el("span", { class: "region__count" }, `${n} webcam`)),
         ul));
     }
     stopStreamsIn(grid);
@@ -406,6 +436,20 @@
     qTimer = setTimeout(() => { state.q = e.target.value.trim(); render(); }, 120);
   });
   $("#clearSearch").addEventListener("click", () => { $("#q").value = ""; state.q = ""; render(); $("#q").focus(); });
+  const groupEl = $("#group");
+  function paintGroup() {
+    for (const b of groupEl.querySelectorAll("button")) b.setAttribute("aria-checked", String(b.dataset.group === state.group));
+  }
+  groupEl.addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-group]");
+    if (!b || b.dataset.group === state.group) return;
+    state.group = b.dataset.group;
+    save("webcams.raggruppa", state.group);
+    paintGroup();
+    render();
+    window.scrollTo({ top: 0 });
+  });
+  paintGroup();
   $("#hideUnavailable").addEventListener("change", (e) => { state.hideUnavailable = e.target.checked; render(); });
 
   /* ── Render generale ─────────────────────────────────── */
@@ -696,6 +740,24 @@
     if (e.key === "ArrowLeft") step(-1);
     if (e.key === "ArrowRight") step(1);
   });
+
+  /* ── Tema giorno/notte (assets/tema.js) ──────────────── */
+  const temaBtn = $("#tema");
+  const NEXT = { auto: "giorno", giorno: "notte", notte: "auto" };
+  function paintTema() {
+    const { mode, night } = window.Tema;
+    temaBtn.replaceChildren(
+      el("span", { class: "tema__icon", "aria-hidden": "true" }, night ? "☾" : "☀"),
+      el("span", { class: "tema__text" }, night ? "Notte" : "Giorno"),
+      ...(mode === "auto" ? [el("small", {}, "auto")] : []));
+    temaBtn.title = mode === "auto"
+      ? "Tema automatico: scuro dopo il tramonto. Tocca per scegliere a mano."
+      : NEXT[mode] === "auto" ? "Tocca per tornare al tema automatico." : `Tocca per passare al tema ${NEXT[mode] === "notte" ? "scuro" : "chiaro"}.`;
+    temaBtn.setAttribute("aria-label", `Tema ${night ? "scuro" : "chiaro"}${mode === "auto" ? ", automatico" : ""}. Cambia tema`);
+  }
+  temaBtn.addEventListener("click", () => window.Tema.set(NEXT[window.Tema.mode]));
+  document.addEventListener("tema", paintTema);
+  paintTema();
 
   /* ── Altezza barra per le intestazioni fisse ─────────── */
   const bar = $(".bar");

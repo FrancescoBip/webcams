@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>Webcam Alpi occidentali</title>
 <meta name="description" content="Tutte le webcam di Piemonte, Valle d'Aosta, Briançonnais e Val Cenis in una pagina: griglia di immagini live e mappa OpenStreetMap.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -11,6 +12,7 @@
 <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
 <link rel="stylesheet" href="vendor/markercluster/MarkerCluster.css">
 <link rel="stylesheet" href="assets/style.css">
+<script src="assets/tema.js"></script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 20'%3E%3Crect width='30' height='20' fill='%23C8281E'/%3E%3Crect y='7' width='30' height='6' fill='%23fff'/%3E%3C/svg%3E">
 </head>
 <body>
@@ -28,6 +30,8 @@
       <a href="#mappa" data-view="mappa">Mappa</a>
     </nav>
 
+    <button type="button" class="tema" id="tema"></button>
+
     <label class="search">
       <span class="visually-hidden">Cerca</span>
       <svg aria-hidden="true" viewBox="0 0 20 20"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l4.5 4.5"/></svg>
@@ -37,6 +41,11 @@
 
   <div class="bar__filters">
     <div class="regions" role="radiogroup" aria-label="Regione" id="regions"></div>
+    <div class="group" role="radiogroup" aria-label="Raggruppa le webcam" id="group">
+      <span class="group__label" aria-hidden="true">Raggruppa per</span>
+      <button type="button" role="radio" data-group="quota">quota</button>
+      <button type="button" role="radio" data-group="valle">valle</button>
+    </div>
     <label class="toggle">
       <input type="checkbox" id="hideUnavailable">
       <span>Nascondi le non disponibili</span>
@@ -75,7 +84,8 @@
 <footer class="foot">
   <p>Immagini di proprietà delle rispettive fonti, mostrate dai loro server. Elenco verificato il 19 dicembre 2026: alcune fonti possono cambiare indirizzo o andare offline.</p>
   <p>Mappa © <a href="https://www.openstreetmap.org/copyright">contributori OpenStreetMap</a>.</p>
-  <p>Preferite, webcam nascoste, zone e posizioni modificate restano salvate in questo browser.</p>
+  <p>Le quote precedute da ≈ sono stimate dalla posizione sulla mappa (modello del terreno Copernicus, via Open-Meteo).</p>
+  <p>Preferite, webcam nascoste, zone, posizioni modificate e tema restano salvati in questo browser.</p>
   <div class="zonetools" id="zoneTools" hidden>
     <p id="zoneToolsText"></p>
     <button type="button" class="btn" id="zoneExport">Esporta modifiche</button>
